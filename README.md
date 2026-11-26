@@ -72,7 +72,7 @@ python -m nltk.downloader stopwords wordnet omw-1.4
 python fake_news.py --data-dir data/raw --models all --output-dir outputs/full-run
 ```
 
-Resource download needs network access. The verified `--basic-cleaning` demonstration skips those resource-dependent steps. Full-dataset training and the NLTK-resource path were not reproduced in the preparation environment.
+Resource download needs network access. The verified `--basic-cleaning` demonstration skips those resource-dependent steps. The full-dataset results above use basic cleaning. The NLTK-resource path was not reproduced.
 
 Each run writes `metrics.json` with per-class, macro and weighted metrics, confusion matrices, input hashes and split/preprocessing details. `split_manifest.json` stores article hashes by partition.
 
