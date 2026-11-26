@@ -1,8 +1,10 @@
+![Fake-news Classification](assets/banner.svg)
+
 # Fake-News Classification
 
 Comparison of a majority-class baseline, **TF-IDF with Multinomial Naive Bayes**, and an **embedding-based BiLSTM** for English news classification.
 
-This release was **restored from implementation code printed in the author's CM3060 Natural Language Processing report dated 26 June 2025**. The original notebook was not recovered. The runnable Python entry point and evaluation safeguards were added during portfolio preparation. See [PROVENANCE.md](PROVENANCE.md).
+This release was **restored from implementation code printed in the author's archived implementation report dated 26 June 2025**. The original notebook was not recovered. The runnable Python entry point and evaluation safeguards were added during portfolio preparation. See [PROVENANCE.md](PROVENANCE.md).
 
 ## Models
 
