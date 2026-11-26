@@ -34,6 +34,30 @@ def clean_text(text: str) -> str:
     return " ".join(text.split())
 
 
+DATELINE = re.compile(r"^\s*[^()\n]{0,90}\(Reuters\)\s*[-:–]?\s*", re.IGNORECASE)
+WIRE_NAME = re.compile(r"\bReuters\b", re.IGNORECASE)
+
+
+def strip_source_cues(title, body):
+    """Remove a leading Reuters dateline and remaining whole-word mentions in both fields."""
+    return WIRE_NAME.sub(" ", title + " " + DATELINE.sub("", body, count=1))
+
+
+def normalize_texts(texts, *, use_nltk):
+    texts = texts.map(clean_text)
+    if not use_nltk:
+        return texts
+    from nltk.corpus import stopwords
+    from nltk.stem import WordNetLemmatizer
+    try:
+        words = set(stopwords.words("english"))
+        lemmatizer = WordNetLemmatizer()
+        lemmatizer.lemmatize("libraries")
+    except LookupError as error:
+        raise RuntimeError("Install NLTK resources with python -m nltk.downloader stopwords wordnet omw-1.4") from error
+    return texts.map(lambda text: " ".join(lemmatizer.lemmatize(word) for word in text.split() if word not in words))
+
+
 def prepare_data(data_dir: Path, *, use_nltk: bool = True) -> tuple[pd.DataFrame, dict]:
     frames = []
     audit = {"input_rows": 0, "empty_rows_removed": 0, "duplicates_removed": 0,
@@ -46,23 +70,9 @@ def prepare_data(data_dir: Path, *, use_nltk: bool = True) -> tuple[pd.DataFrame
         audit["input_rows"] += len(frame)
         frame = frame[["title", "text"]].copy()
         frame["label"] = label
-        frame["processed_text"] = (frame.title + " " + frame.text).map(clean_text)
+        frame["processed_text"] = normalize_texts(frame.title + " " + frame.text, use_nltk=use_nltk)
         frames.append(frame)
     data = pd.concat(frames, ignore_index=True)
-
-    if use_nltk:
-        from nltk.corpus import stopwords
-        from nltk.stem import WordNetLemmatizer
-        try:
-            stop_words = set(stopwords.words("english"))
-            lemmatizer = WordNetLemmatizer()
-            lemmatizer.lemmatize("libraries")
-        except LookupError as error:
-            raise RuntimeError("Install NLTK resources: python -m nltk.downloader stopwords wordnet omw-1.4") from error
-        data["processed_text"] = data.processed_text.map(
-            lambda text: " ".join(lemmatizer.lemmatize(word) for word in text.split()
-                                 if word not in stop_words)
-        )
 
     empty = data.processed_text.eq("")
     audit["empty_rows_removed"] = int(empty.sum())
@@ -176,6 +186,7 @@ def main():
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--max-length", type=int)
     parser.add_argument("--basic-cleaning", action="store_true", help="Skip the report's NLTK stopwords and lemmatization.")
+    parser.add_argument("--strip-source-cues", action="store_true", help="Remove Reuters datelines and mentions after fixing the article splits.")
     parser.add_argument("--demo", action="store_true", help="Label this run as a synthetic software smoke test.")
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1 or (args.max_length is not None and args.max_length < 1):
@@ -184,7 +195,16 @@ def main():
         parser.error("The bundled synthetic fixtures require --demo.")
     data, audit = prepare_data(args.data_dir, use_nltk=not args.basic_cleaning)
     train, validation, test = split_data(data, args.seed)
-    result = {"run_type": "synthetic_smoke_test" if args.demo else "dataset_evaluation",
+    if args.strip_source_cues:
+        def transform(frame):
+            raw = pd.Series([strip_source_cues(title, body) for title, body in zip(frame.title, frame.text)], index=frame.index)
+            return frame.assign(processed_text=normalize_texts(raw, use_nltk=not args.basic_cleaning))
+        train, validation, test = (transform(frame) for frame in (train, validation, test))
+    result = {"source_cues_removed": args.strip_source_cues,
+              "test_rows_with_exact_training_text": int(test.processed_text.isin(set(train.processed_text)).sum()),
+              "split_sha256": {name: hashlib.sha256("\n".join(frame.article_id).encode()).hexdigest()
+                               for name, frame in [("train", train), ("validation", validation), ("test", test)]},
+              "run_type": "synthetic_smoke_test" if args.demo else "dataset_evaluation",
               "seed": args.seed, "preprocessing": "basic" if args.basic_cleaning else "report_nltk",
               "data_audit": audit, "split_rows": {"train": len(train), "validation": len(validation), "test": len(test)},
               "input_sha256": {name: hashlib.sha256((args.data_dir/name).read_bytes()).hexdigest()
